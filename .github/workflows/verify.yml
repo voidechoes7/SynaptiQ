@@ -1,6 +1,8 @@
 name: Study flow and secondary iOS build
 on:
   workflow_dispatch:
+  push:
+    paths: ['.github/workflows/verify.yml']
 permissions:
   contents: read
 jobs:
@@ -8,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15-intel]
+        os: [ubuntu-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 22
     steps:
@@ -32,7 +34,12 @@ jobs:
           python -m playwright install chromium
           python qa/flow.py
       - if: runner.os == 'macOS'
-        run: python tools/build.py ios
+        run: |
+          python tools/build.py ios
+          plutil -replace CFBundleShortVersionString -string 0.2.0 Payload/App.app/Info.plist
+          plutil -replace CFBundleVersion -string 2 Payload/App.app/Info.plist
+          rm out/SynaptiQ-unsigned.ipa
+          zip -qry out/SynaptiQ-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:

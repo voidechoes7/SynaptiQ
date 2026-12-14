@@ -1,0 +1,18 @@
+const {app,BrowserWindow,session,protocol,net}=require('electron')
+const {pathToFileURL}=require('node:url')
+const path=require('node:path')
+protocol.registerSchemesAsPrivileged([{scheme:'synaptiq',privileges:{standard:true,secure:true,supportFetchAPI:true}}])
+if(!app.requestSingleInstanceLock())app.quit()
+app.whenReady().then(()=>{
+ protocol.handle('synaptiq',req=>{
+  const u=new URL(req.url)
+  if(u.host!=='local'||!/^\/[a-z0-9.-]+$/i.test(u.pathname))return new Response('',{status:404})
+  return net.fetch(pathToFileURL(path.join(__dirname,'www',u.pathname.slice(1))).href)
+ })
+ session.defaultSession.webRequest.onBeforeRequest((d,next)=>next({cancel:!['synaptiq:','blob:','data:','file:'].includes(new URL(d.url).protocol)}))
+ const w=new BrowserWindow({width:1220,height:860,autoHideMenuBar:true,backgroundColor:'#0b1220',webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,devTools:false}})
+ w.webContents.on('will-navigate',e=>e.preventDefault())
+ w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+ w.loadURL('synaptiq://local/index.html')
+})
+app.on('window-all-closed',()=>app.quit())

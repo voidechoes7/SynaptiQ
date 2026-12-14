@@ -1,5 +1,5 @@
 {
- "name":"synaptiq-local","version":"0.1.0","private":true,"type":"module",
+ "name":"synaptiq-local","version":"0.2.0","private":true,"type":"module",
  "scripts":{"test":"node --test tests/*.test.mjs","start":"python3 -m http.server 8080 --directory www --bind 127.0.0.1"},
  "dependencies":{"@capacitor/core":"^7.4.0","@capacitor/cli":"^7.4.0","@capacitor/android":"^7.4.0","@capacitor/ios":"^7.4.0","@capacitor/filesystem":"^7.1.0","@capacitor/share":"^7.0.0"}
 }

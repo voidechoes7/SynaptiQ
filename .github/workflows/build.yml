@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - { target: android, os: ubuntu-latest }
-          - { target: ios, os: macos-latest }
+          - { target: ios, os: macos-15-intel }
           - { target: windows, os: windows-latest }
           - { target: pwa, os: ubuntu-latest }
     runs-on: ${{ matrix.os }}
@@ -45,6 +45,7 @@ jobs:
           python -m pip install playwright
           python -m playwright install chromium
           python tests/smoke.py
+          python qa/flow.py
       - uses: actions/upload-artifact@v4
         with:
           name: SynaptiQ-${{ matrix.target }}

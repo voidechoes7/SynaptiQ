@@ -47,7 +47,7 @@ export async function legacyId(id){
  bytes[6]=bytes[6]&15|80;bytes[8]=bytes[8]&63|128
  return hex(bytes.slice(0,16)).replace(/(.{8})(....)(....)(....)(.*)/,'$1-$2-$3-$4-$5')
 }
-export function empty(){return {format:'synaptiq-progress',events:{},sessions:{},flags:{},notes:{}}}
+export function empty(){return {format:'synaptiq-progress',events:{},sessions:{},flags:{},notes:{},cards:{},plans:{},marks:{},articles:{}}}
 export function migrate(data,map){
  const result=empty(),items=new Map(),unknown=new Set()
  for(const v of data.items)items.set(v.block_id+':'+v.position,v.question_id)
@@ -61,15 +61,37 @@ export function migrate(data,map){
   if(id)result.flags[id]={value:true,at:Date.parse(v.created_at)||0}
   else unknown.add(v.question_id)
  }
- return {result,unknown:[...unknown]}
+ let omitted=0
+ const byBlock=new Map()
+ for(const v of data.items){
+  if(!byBlock.has(v.block_id))byBlock.set(v.block_id,[])
+  byBlock.get(v.block_id).push(v)
+ }
+ for(const b of data.blocks||[]){
+  const members=(byBlock.get(b.id)||[]).sort((a,b)=>a.position-b.position)
+  const ids=members.map(v=>map.get(v.question_id))
+  if(!ids.length||ids.some(v=>!v)||new Set(ids).size!==ids.length||ids.length!==b.question_count){omitted++;continue}
+  const answers={}
+  for(const [i,v] of members.entries()){
+   const attempt=result.events['mf:'+b.id+':'+v.position]
+   if(attempt)answers[ids[i]]=attempt.choice
+  }
+  const done=!!b.finished_at||b.status==='finished'||b.status==='completed'
+  const at=Math.max(Date.parse(b.finished_at||b.created_at)||0,...members.map(v=>result.events['mf:'+b.id+':'+v.position]?.at||0))
+  result.sessions['mf:'+b.id]={mode:b.mode==='tutor'?'Tutor':'Exam',pos:Math.max(0,members.findIndex(v=>v.position===b.current_position)),ids,answers,imported:Object.keys(answers),at,done,left:Math.max(1,90*ids.length-(b.elapsed_seconds||0)),cross:{},name:'MedFlux'}
+ }
+ return {result,unknown:[...unknown],omitted}
 }
 export function merge(local,other,known){
  must(other.format===local.format)
  const out=structuredClone(local)
- for(const kind of ['events','sessions','flags','notes']){
-  for(const [k,v] of Object.entries(other[kind])){
+ for(const kind of ['events','sessions','flags','notes','cards','plans','marks','articles']){
+  for(const [k,v] of Object.entries(other[kind]||{})){
    must(!['__proto__','constructor','prototype'].includes(k)&&Number.isFinite(v.at))
    if(kind==='sessions')must(v.ids.length&&v.ids.every(id=>known.has(id))&&Number.isInteger(v.pos)&&v.ids[v.pos])
+   else if(kind==='plans')must(['1','2','3'].includes(k)&&v.target>0&&v.target<=500)
+   else if(kind==='cards')must(typeof v.front==='string'&&typeof v.back==='string'&&Number.isFinite(v.due))
+   else if(kind==='articles')must(/^\d+$/.test(k)&&typeof v.value==='string')
    else must(known.has(kind==='events'?v.id:k),'Different catalog')
    if(kind==='events')must(typeof v.ok==='boolean'&&Number.isInteger(v.choice))
    const prev=out[kind][k]

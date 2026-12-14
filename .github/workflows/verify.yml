@@ -1,8 +1,6 @@
 name: Study flow and secondary iOS build
 on:
   workflow_dispatch:
-  push:
-    paths: ['qa/**', '.github/workflows/verify.yml']
 permissions:
   contents: read
 jobs:

@@ -44,3 +44,23 @@ test('merge keeps distinct attempts and latest edit; foreign IDs fail closed',()
  assert.equal(Object.keys(both.events).length,2)
  assert.throws(()=>merge(left,right,new Set()))
 })
+test('MedFlux resumes only completely mapped blocks and keeps original positions',()=>{
+ const data={items:[{block_id:'b',position:1,question_id:'one'},{block_id:'b',position:2,question_id:'two'}],
+  blocks:[{id:'b',mode:'tutor',question_count:2,current_position:2}],attempts:[{block_id:'b',position:1,is_correct:true,selected_answer:3}],bookmarks:[]}
+ const map=new Map([['one',id]])
+ assert.equal(migrate(data,map).omitted,1)
+ map.set('two','2:234')
+ const s=migrate(data,map).result.sessions['mf:b']
+ assert.equal(s.pos,1)
+ assert.equal(s.answers[id],2)
+ assert.equal(s.done,false)
+})
+test('flashcards and plans merge without rolling back new ratings',()=>{
+ const one=empty(),two=empty()
+ one.cards.a={at:10,due:100,front:'A',back:'B'}
+ two.cards.a={at:5,due:50,front:'A',back:'B'}
+ two.plans[1]={target:40,at:3}
+ const result=merge(one,two,known)
+ assert.equal(result.cards.a.due,100)
+ assert.equal(result.plans[1].target,40)
+})

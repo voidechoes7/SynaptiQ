@@ -3,6 +3,9 @@ out/
 android/
 ios/
 *.apk
+*.sqbank*
+*.001
+*.002
 *.zip*
 *.ipa
 *.exe

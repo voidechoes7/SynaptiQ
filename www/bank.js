@@ -1,13 +1,13 @@
 // Treat the known archive as bytes. No script, package or stylesheet is executed.
 import {str,hex,must,seal,openBox,legacyId} from './core.js'
-const size=1048576,total=553738997, fingerprint='b81eca24eaf8cbb6ddba0547206db8958a850ff0f47050909fdc81fd51f7dc25'
+const size=1048576,original=553738997,archive=543863591,packHash="9601008073c314599522e10847c16658954b8f4766a37c9c8a58a319d2885015", fingerprint='b81eca24eaf8cbb6ddba0547206db8958a850ff0f47050909fdc81fd51f7dc25'
 const digest=b=>crypto.subtle.digest('SHA-256',b)
 const inflate=(s,kind)=>s.pipeThrough(new DecompressionStream(kind))
 const read=async (b,kind)=>new Uint8Array(await new Response(inflate(new Blob([b]).stream(),kind)).arrayBuffer())
 export async function install(files,store,key,progress){
  const blob=new Blob([...files].sort((a,b)=>a.name.localeCompare(b.name)))
- const split=blob.size===546432110
- must(split||blob.size===total,'Select the original APK or both ZIP parts together')
+ const split=blob.size===546432110,packed=blob.size===archive,total=packed?archive:original
+ must(split||blob.size===total,'Select both SynaptiQ data files together, or the v1 source APK / both original ZIP parts')
  const reader=(split?inflate(blob.slice(50,50+0x2091e3c0).stream(),'deflate-raw'):blob.stream()).getReader()
  let block=new Uint8Array(size),used=0,n=0,bytes=0
  const hashes=[]
@@ -28,11 +28,11 @@ export async function install(files,store,key,progress){
   }
  }
  if(used)await save()
- must(bytes===total&&hex(await digest(new Uint8Array(hashes)))===fingerprint,'Unrecognized edition or damaged data. Use the original v1 files.')
- await store.set('installed',true)
+ must(bytes===total&&hex(await digest(new Uint8Array(hashes)))===(packed?packHash:fingerprint),'Unrecognized edition or damaged data. Use the original v1 files.')
+ await store.set('installed',packed?'pack':true)
 }
 export async function catalog(store,key){
- const cache=new Map()
+ const packed=(await store.get('installed'))==='pack',total=packed?archive:original,cache=new Map()
  async function slice(offset,length){
   const out=new Uint8Array(length)
   for(let i=0;i<length;){
@@ -67,18 +67,18 @@ export async function catalog(store,key){
  }
  const questions=new Map(),articles=new Map(),configs=[],groups=new Map()
  for(const step of [1,2,3]){
-  const page=str(await member('step'+step+'/index.html'))
-  const c=JSON.parse(page.split('<script id="cfg" type="application/json">')[1].split('</script>')[0])
+  const page=str(await member('step'+step+(packed?'/data.json':'/index.html')))
+  const c=JSON.parse(packed?page:page.split('<script id="cfg" type="application/json">')[1].split('</script>')[0])
   const q=c.q,a=c.lib.arts
   configs[step]=c
   for(const [i,k] of a.id.entries()){
-   if(!articles.has(k))articles.set(k,{id:k,title:a.t[i],source:c.lib.sources[a.s[i]],chunk:'lib-'+a.c[i],related:new Set()})
+   if(!articles.has(k))articles.set(k,{id:k,title:a.t[i],paths:a.p[i].map(p=>c.lib.paths[p]),source:c.lib.sources[a.s[i]],chunk:'lib-'+a.c[i],related:new Set()})
    const rel=articles.get(k).related
    for(const [,ids] of c.lib.prac[k]||[])for(const id of ids)rel.add(step+':'+id)
   }
   for(const [i,k] of q.id.entries()){
    const id=step+':'+k,group=q.gpos[i]>0?step+':'+q.bank[i]+':'+q.grp[i]:null
-   const item={id,k,step,correct:q.cor[i],ext:q.ext[i],bank:c.banks[q.bank[i]].name,subject:c.subjects[q.subj[i]],
+   const item={id,k,step,family:c.families.find(f=>f.banks.includes(q.bank[i]))?.name,bankIndex:q.bank[i],peer:q.peer[i],correct:q.cor[i],ext:q.ext[i],bank:c.banks[q.bank[i]].name,subject:c.subjects[q.subj[i]],
     system:c.systems[q.sys[i]],topic:c.topics[q.top[i]],difficulty:c.diffs[q.diff[i]],chunk:step+'-'+q.chunk[i],group,pos:q.gpos[i]}
    questions.set(id,item)
    if(group){if(!groups.has(group))groups.set(group,[]);groups.get(group).push(item)}
@@ -112,5 +112,5 @@ export async function catalog(store,key){
   }
   return map
  }
- return {questions,articles,content,media,groups,mapping,labs:configs[1].labs}
+ return {questions,articles,content,media,groups,mapping,collections:configs.map(c=>c.banks),families:configs.map(c=>c.families),labs:configs[1].labs}
 }

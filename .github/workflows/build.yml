@@ -2,7 +2,7 @@ name: Offline clients
 on:
   workflow_dispatch:
   push:
-    paths: ['www/**','tools/**','package.json','capacitor.config.json','tests/**']
+    paths: ['.github/workflows/build.yml','www/**','tools/**','package.json','capacitor.config.json','tests/**']
 permissions:
   contents: read
 jobs:
@@ -18,9 +18,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Download the exact commit archive (SHA-256 compatible)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" > source.tar.gz
+          tar -xzf source.tar.gz --strip-components=1
+          rm source.tar.gz
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,7 +35,16 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: node --test tests/core.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: python tools/build.py ${{ matrix.target }}
+      - if: matrix.target == 'pwa'
+        run: |
+          python tools/portable.py
+          python -m pip install playwright
+          python -m playwright install chromium
+          python tests/smoke.py
       - uses: actions/upload-artifact@v4
         with:
           name: SynaptiQ-${{ matrix.target }}

@@ -1,0 +1,44 @@
+name: Study flow and secondary iOS build
+on:
+  workflow_dispatch:
+  push:
+    paths: ['qa/**', '.github/workflows/verify.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 22
+    steps:
+      - name: Fetch exact archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" > source.tar.gz
+          tar -xzf source.tar.gz --strip-components=1
+          rm source.tar.gz
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: |
+          python -m pip install playwright
+          python -m playwright install chromium
+          python qa/flow.py
+      - if: runner.os == 'macOS'
+        run: python tools/build.py ios
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: SynaptiQ-ios
+          path: out/*.ipa
+          if-no-files-found: error
+          retention-days: 14

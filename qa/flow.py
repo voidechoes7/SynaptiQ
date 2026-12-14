@@ -1,0 +1,75 @@
+"""No real bank on CI. Replace only the data provider in a disposable copy."""
+import tempfile, functools, http.server, threading, shutil
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+with tempfile.TemporaryDirectory() as sandbox, sync_playwright() as pw:
+    tmp=Path(sandbox)
+    shutil.copytree('www',tmp/'test')
+    (tmp/'test'/'bank.js').write_text("""
+export const install=async(files,db)=>db.set('installed',true)
+export async function catalog(){
+ const x={id:'1:123',k:123,step:1,correct:1,bank:'Fixture',system:'Test',subject:'Test',topic:'Data',difficulty:'easy'}
+ const article={id:7,title:'Test article',source:'Local',related:new Set([x.id])}
+ const content=async item=>item.k?{s:'<p>Fixture</p>',o:[['First'],['Second']],e:'Explanation',l:[['local',7]]}:'Article text'
+ return {questions:new Map([[x.id,x]]),articles:new Map([[7,article]]),content,labs:[['Test','Unit']]}
+}
+""")
+    server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=str(tmp/'test')))
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    browser=pw.chromium.launch()
+    page=browser.new_page(viewport={'width':390,'height':844})
+    errors=[]
+    page.set_default_timeout(10000)
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.on('dialog',lambda dialog:dialog.accept())
+    page.goto(f'http://127.0.0.1:{server.server_port}/')
+    page.fill('#user','fixture')
+    page.fill('#pw','test-only-strong-fixture')
+    page.fill('#repeat','test-only-strong-fixture')
+    page.click('#login button')
+    page.set_input_files('#files',{'name':'test','mimeType':'text/plain','buffer':b'test'})
+    page.click('#load')
+    page.click('#begin')
+    page.click('#flag')
+    page.click('#note')
+    page.fill('#text','local note')
+    page.click('#keep')
+    page.locator('.choice').nth(1).click()
+    page.click('#next')
+    page.wait_for_selector('#explanation')
+    page.click('[data-art]')
+    page.wait_for_selector('#article')
+    page.click('#close')
+    page.click('#finish')
+    page.wait_for_selector('[data-pos]')
+    assert '100%' in page.inner_text('main')
+    page.click('#navStudy')
+    page.select_option('#mode','Exam')
+    page.click('#begin')
+    page.locator('.choice').first.click()
+    assert not page.locator('#explanation').count()
+    page.click('#finish')
+    page.wait_for_selector('[data-pos]')
+    assert '1 incorrect' in page.inner_text('main')
+    page.click('#navLibrary')
+    page.click('[data-art]')
+    page.click('#related1')
+    page.wait_for_selector('#begin')
+    page.click('#navTransfer')
+    page.click('#show')
+    key=page.input_value('#code')
+    page.click('#close')
+    with page.expect_download() as info: page.click('#export')
+    path=info.value.path()
+    assert 'local note' not in path.read_text()
+    page.set_input_files('#backup',path)
+    page.fill('#secret',key)
+    page.click('#check')
+    page.wait_for_selector('#apply')
+    assert '2 matched attempts · 0 new' in page.inner_text('#report')
+    page.click('#apply')
+    page.get_by_text('Progress merged locally.').wait_for()
+    assert not errors,errors
+    print('Verified study, review, library, export and merge')
+    browser.close()
+    server.shutdown()
